@@ -4,11 +4,21 @@ on:
     branches: [main]
     paths: [release/prepare.json]
   workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: Native Mac runner
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel]
+      mac_only:
+        description: Build only macOS (reuse a previously verified Windows artifact)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   mac:
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac_runner || 'macos-15' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -44,6 +54,7 @@ jobs:
             dist/Obla-*-universal.dmg
             dist/Obla-*-universal.zip
   windows:
+    if: ${{ !inputs.mac_only }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
