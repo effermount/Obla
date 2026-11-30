@@ -8,7 +8,8 @@ const root = path.join(__dirname, '..'), { version } = require('../package.json'
 const repository = require('../src/release-config.json').repository;
 const release = JSON.parse(fs.readFileSync(path.join(root, 'dist/ci-release-assets.json')));
 assert.equal(release.tag_name, `v${version}`);
-assert.equal(release.html_url, `https://github.com/${repository}/releases/tag/v${version}`);
+assert.equal(release.url, `https://api.github.com/repos/${repository}/releases/${release.id}`);
+if (!release.draft) assert.equal(release.html_url, `https://github.com/${repository}/releases/tag/v${version}`);
 const key = createPrivateKey(fs.readFileSync(path.join(root, '.release/signing-private.pem')));
 const publicKey = fs.readFileSync(path.join(root, 'assets/release-public.pem'));
 assert.equal(createPublicKey(key).export({ type: 'spki', format: 'pem' }), publicKey.toString());
@@ -24,7 +25,8 @@ for (const [platform, arch, file, outputs] of [
   assert(asset, `Missing CI asset: ${url}`);
   assert.equal(asset.size, bytes.length);
   assert.equal(asset.digest, `sha256:${sha256}`);
-  assert.equal(asset.browser_download_url, `https://github.com/${repository}/releases/download/v${version}/${url}`);
+  assert.equal(asset.url, `https://api.github.com/repos/${repository}/releases/assets/${asset.id}`);
+  if (!release.draft) assert.equal(asset.browser_download_url, `https://github.com/${repository}/releases/download/v${version}/${url}`);
   const base = { schema: 1, version, platform, arch, url, size: bytes.length, sha256, publishedAt, notes };
   for (const [output, targetArch] of outputs) {
     const manifest = { ...base, arch: targetArch };

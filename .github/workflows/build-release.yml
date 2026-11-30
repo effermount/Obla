@@ -40,8 +40,8 @@ jobs:
       - name: Check and archive macOS app
         run: |
           codesign --verify --deep --strict dist/mac-universal/Maxweb.app
-          lipo -verify_arch arm64 x86_64 dist/mac-universal/Maxweb.app/Contents/MacOS/Maxweb
-          lipo -verify_arch arm64 x86_64 'dist/mac-universal/Maxweb.app/Contents/Frameworks/Обла.app/Contents/MacOS/Обла'
+          lipo dist/mac-universal/Maxweb.app/Contents/MacOS/Maxweb -verify_arch arm64 x86_64
+          lipo 'dist/mac-universal/Maxweb.app/Contents/Frameworks/Обла.app/Contents/MacOS/Обла' -verify_arch arm64 x86_64
           npx electron tests/attachments-runtime.cjs --packaged
           VERSION=$(node -p 'require("./package.json").version')
           ditto -c -k --sequesterRsrc --keepParent dist/mac-universal/Maxweb.app "dist/Obla-$VERSION-universal.zip"
