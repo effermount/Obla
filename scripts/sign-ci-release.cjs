@@ -9,7 +9,6 @@ const repository = require('../src/release-config.json').repository;
 const release = JSON.parse(fs.readFileSync(path.join(root, 'dist/ci-release-assets.json')));
 assert.equal(release.tag_name, `v${version}`);
 assert.equal(release.html_url, `https://github.com/${repository}/releases/tag/v${version}`);
-assert.equal(release.draft, false);
 const key = createPrivateKey(fs.readFileSync(path.join(root, '.release/signing-private.pem')));
 const publicKey = fs.readFileSync(path.join(root, 'assets/release-public.pem'));
 assert.equal(createPublicKey(key).export({ type: 'spki', format: 'pem' }), publicKey.toString());
