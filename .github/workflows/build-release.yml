@@ -1,0 +1,95 @@
+name: Build desktop release
+on:
+  push:
+    branches: [main]
+    paths: [release/prepare.json]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - name: Test attachment handling
+        run: |
+          node --test tests/attachments.test.cjs
+          npx electron tests/attachments-runtime.cjs
+      - name: Build Universal macOS app
+        run: |
+          node scripts/prepare-build.cjs
+          npx electron-builder --mac dmg --universal
+      - name: Check and archive macOS app
+        run: |
+          codesign --verify --deep --strict dist/mac-universal/Maxweb.app
+          lipo -verify_arch arm64 x86_64 dist/mac-universal/Maxweb.app/Contents/MacOS/Maxweb
+          lipo -verify_arch arm64 x86_64 'dist/mac-universal/Maxweb.app/Contents/Frameworks/Обла.app/Contents/MacOS/Обла'
+          npx electron tests/attachments-runtime.cjs --packaged
+          VERSION=$(node -p 'require("./package.json").version')
+          ditto -c -k --sequesterRsrc --keepParent dist/mac-universal/Maxweb.app "dist/Obla-$VERSION-universal.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-release
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            dist/Obla-*-universal.dmg
+            dist/Obla-*-universal.zip
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci
+      - name: Test attachment handling
+        run: |
+          node --test tests/attachments.test.cjs
+          npx electron tests/attachments-runtime.cjs
+      - name: Build Windows installers
+        run: |
+          node scripts/prepare-build.cjs --windows
+          node scripts/windows-icon.cjs
+          npx electron-builder --config electron-builder.windows.cjs --win --x64
+      - run: npx electron tests/attachments-runtime.cjs --packaged
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-release
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            dist/windows/Obla-*-windows-x64.exe
+            dist/windows/Obla-*-windows-x64.zip
+  stage:
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          path: release-files
+          merge-multiple: true
+      - name: Stage complete installers for signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p 'require("./package.json").version')
+          test "$VERSION" = "$(node -p 'require("./release/prepare.json").version')"
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "Обла $VERSION" --notes 'Предварительный выпуск: проверка и подпись обновлений ещё выполняются.' release-files/*

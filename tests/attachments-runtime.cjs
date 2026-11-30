@@ -25,7 +25,8 @@ app.on('session-created', ses => {
   });
 });
 const client = require(process.argv.includes('--packaged')
-  ? '../dist/windows/win-unpacked/resources/app.asar/src/main.cjs' : '../src/main.cjs');
+  ? (process.platform === 'darwin' ? '../dist/mac-universal/Maxweb.app/Contents/Resources/app.asar/src/main.cjs'
+    : '../dist/windows/win-unpacked/resources/app.asar/src/main.cjs') : '../src/main.cjs');
 const deadline = setTimeout(() => { console.error('FAIL: attachment test timeout'); app.exit(1); }, 40000);
 async function wait(check, label) { for (let n = 0; n < 200; n++) { if (await check()) return; await new Promise(r => setTimeout(r, 30)); } throw Error('Timed out: ' + label); }
 async function download(contents, expression, bytes = 'Attachment fixture bytes') {
