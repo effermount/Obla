@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   mac:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -26,7 +26,7 @@ jobs:
       - name: Build Universal macOS app
         run: |
           node scripts/prepare-build.cjs
-          npx electron-builder --mac dmg --universal
+          npx electron-builder --mac dmg --universal --publish never
       - name: Check and archive macOS app
         run: |
           codesign --verify --deep --strict dist/mac-universal/Maxweb.app
@@ -63,7 +63,7 @@ jobs:
         run: |
           node scripts/prepare-build.cjs --windows
           node scripts/windows-icon.cjs
-          npx electron-builder --config electron-builder.windows.cjs --win --x64
+          npx electron-builder --config electron-builder.windows.cjs --win --x64 --publish never
       - run: npx electron tests/attachments-runtime.cjs --packaged
       - uses: actions/upload-artifact@v7
         with:
