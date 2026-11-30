@@ -29,6 +29,16 @@ function localProfileAvatar(source) {
   });
 }
 if (['https://web.max.ru', 'https://web.telegram.org', 'https://web.whatsapp.com', 'https://web.vk.me'].includes(location.origin)) {
+  if (location.origin === 'https://web.max.ru') {
+    // Cross-origin <a download> is otherwise treated as external navigation.
+    // Leave blob links to Chromium: MAX can revoke them immediately after click.
+    document.addEventListener('click', event => {
+      const link = event.composedPath().find(node => node instanceof HTMLAnchorElement);
+      if (!link?.hasAttribute('download') || new URL(link.href).protocol !== 'https:') return;
+      event.preventDefault();
+      ipcRenderer.send('account:download', { url: link.href, filename: link.download });
+    }, true);
+  }
   if (location.origin !== 'https://web.max.ru') contextBridge.exposeInMainWorld('__maxwebProfile', {
     send: profile => ipcRenderer.send('account:profile', profile),
     localAvatar: source => localProfileAvatar(source),

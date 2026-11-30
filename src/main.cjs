@@ -6,6 +6,7 @@ const { pathToFileURL } = require('node:url');
 const { isServiceURL, isServiceAuthURL, isServiceNavigationURL, isExternalURL, mayUsePermission, unreadBadge } = require('./policy.cjs');
 const { serviceInfo } = require('./services.cjs');
 const { fetchAvatarBytes } = require('./avatar.cjs');
+const { isAttachmentURL, attachmentFilename } = require('./attachments.cjs');
 const { createStore } = require('./store.cjs');
 const { newAccount, accountName, accountPartition, accountAvatar, reorderAccounts } = require('./accounts.cjs');
 const { normalizeRepository } = require('./update-core.cjs');
@@ -217,9 +218,26 @@ function renameAccount(id, name) {
   broadcast(); return shellState();
 }
 function external(url) { if (isExternalURL(url)) void shell.openExternal(url).catch(() => {}); }
+const pendingDownloads = new WeakMap();
+function downloadAttachment(contents, id, url, filename = '') {
+  const account = preferences().accounts.find(a => a.id === id);
+  if (!account || security.locked || loggingOut.has(id) || contents.isDestroyed() || !isAttachmentURL(url, account.service)) return;
+  const pending = pendingDownloads.get(contents) || [];
+  if (pending.length >= 20) return;
+  const request = { url, filename: attachmentFilename(filename) };
+  pending.push(request); pendingDownloads.set(contents, pending);
+  const forget = () => { const index = pending.indexOf(request); if (index >= 0) pending.splice(index, 1); };
+  setTimeout(forget, 30000).unref();
+  try { contents.downloadURL(url); }
+  catch { forget(); void dialog.showMessageBox(mainWindow, { type: 'warning', message: 'Не удалось скачать файл', detail: 'Попробуйте скачать вложение ещё раз.' }); }
+}
 function secureNavigation(contents, id) {
   const service = preferences().accounts.find(a => a.id === id)?.service;
   contents.setWindowOpenHandler(({ url }) => {
+    if ((service || 'max') === 'max' && url.startsWith('blob:') && isAttachmentURL(url, service)) {
+      downloadAttachment(contents, id, url);
+      return { action: 'deny' };
+    }
     if (service === 'vk' && (isServiceAuthURL(url, service) || url === 'about:blank')) {
       if (security.locked || loggingOut.has(id)) return { action: 'deny' };
       return { action: 'allow', outlivesOpener: false, overrideBrowserWindowOptions: {
@@ -262,8 +280,13 @@ function configureSession(ses, service = 'max') {
     }
     callback(true);
   });
-  ses.on('will-download', (_event, item) => {
-    item.setSaveDialogOptions({ title: `Сохранить файл из ${serviceInfo(service).name}`, buttonLabel: 'Сохранить' });
+  ses.on('will-download', (event, item, contents) => {
+    if (security.locked) { event.preventDefault(); return; }
+    const pending = pendingDownloads.get(contents) || [];
+    const index = pending.findIndex(request => item.getURLChain().includes(request.url));
+    const request = index >= 0 ? pending.splice(index, 1)[0] : null;
+    item.setSaveDialogOptions({ title: `Сохранить файл из ${serviceInfo(service).name}`, buttonLabel: 'Сохранить',
+      ...(request?.filename ? { defaultPath: path.join(app.getPath('downloads'), request.filename) } : {}) });
     item.once('done', (_event, state) => {
       if (state === 'interrupted') void dialog.showMessageBox({ type: 'warning', message: 'Не удалось скачать файл', detail: 'Проверьте соединение и попробуйте ещё раз.' });
     });
@@ -397,6 +420,12 @@ function bindIPC() {
     if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return;
     for (const [id, runtime] of runtimes) if (runtime.view.webContents === event.sender && accountURL(event.senderFrame.url, id)) return id;
   };
+  ipcMain.on('account:download', (event, request) => {
+    const id = senderAccount(event);
+    const account = preferences().accounts.find(a => a.id === id);
+    if (!account || (account.service || 'max') !== 'max' || !request || typeof request.url !== 'string') return;
+    downloadAttachment(event.sender, id, request.url, request.filename);
+  });
   ipcMain.on('app:activity', event => {
     const authActivity = event.senderFrame === event.sender.mainFrame && [...authWindows].some(([id, windows]) => [...windows].some(window => !window.isDestroyed() && window.webContents === event.sender && isServiceNavigationURL(event.senderFrame.url, preferences().accounts.find(a => a.id === id)?.service)));
     if (senderAccount(event) || authActivity || trusted(mainWindow?.webContents, shellURL, event) || trusted(settingsView?.webContents, settingsURL, event)) security.activity();
