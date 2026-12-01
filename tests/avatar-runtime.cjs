@@ -39,6 +39,8 @@ app.on('session-created', ses => ses.protocol.handle('https', request => {
     headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "connect-src 'none'; img-src blob: https:" }
   });
 }));
+// Exercise the retained avatar implementation explicitly in this fixture.
+require('../src/feature-flags.json').profileAvatars = true;
 const client = require('../src/main.cjs');
 const timeout = setTimeout(() => { console.error('Avatar runtime timed out'); app.exit(1); }, 45000);
 const wait = async (check, label) => { for (let n = 0; n < 300; n++) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 50)); } throw Error('Timed out: '+label); };
@@ -86,4 +88,6 @@ client.ready.then(async () => {
   console.log('PASS: current WhatsApp store exports, MAX own contact record, Telegram blob with connect-src blocked, VK self model/menu, identity guard, CDN headers, saved image preservation and removal');
   clearTimeout(timeout); app.quit();
 }).catch(error => { console.error(error); app.exit(1); });
-app.on('will-quit', () => fs.rmSync(directory, { recursive: true, force: true }));
+// Windows still holds Chromium files during will-quit; leave this synthetic
+// fixture to the temporary-directory cleanup rather than blocking shutdown.
+if (process.platform !== 'win32') app.on('will-quit', () => fs.rmSync(directory, { recursive: true, force: true }));

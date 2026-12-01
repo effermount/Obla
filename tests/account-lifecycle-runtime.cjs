@@ -19,6 +19,8 @@ app.on('session-created', ses => ses.protocol.handle('https', request => {
  if (url.pathname === '/avatar.png') return new Response(png, { headers: { 'content-type': 'image/png' } });
  return new Response(url.pathname === '/probe' ? '<html><body>Storage probe</body></html>' : fixture, { headers: { 'content-type': 'text/html; charset=utf-8' } });
 }));
+// Exercise the retained avatar implementation explicitly in this fixture.
+require('../src/feature-flags.json').profileAvatars = true;
 const client = require('../src/main.cjs');
 const deadline = setTimeout(() => { console.error('Lifecycle test timed out'); app.exit(1); }, 35000);
 const wait = async check => { for (let n = 0; n < 200; n++) { if (await check()) return; await new Promise(r => setTimeout(r, 50)); } throw Error('Timed out'); };

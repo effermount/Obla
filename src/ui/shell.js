@@ -61,7 +61,7 @@ function render(next) {
     if (account.active) button.setAttribute('aria-current', 'page');
     const avatar = document.createElement('span'); avatar.className = `avatar tone-${[...account.id].reduce((sum, char) => (sum * 31 + char.codePointAt(0)) >>> 0, 0) % 5}`; avatar.setAttribute('aria-hidden', 'true');
     const initials = document.createElement('span'); initials.className = 'avatar-initials'; initials.textContent = account.name.trim().split(/\s+/).slice(0, 2).map(part => [...part][0]).join('').toLocaleUpperCase('ru'); avatar.append(initials);
-    if (account.avatar) {
+    if (state.features?.profileAvatars && account.avatar) {
       const image = document.createElement('img'); image.src = account.avatar; image.alt = ''; image.draggable = false;
       image.addEventListener('error', () => image.remove(), { once: true });
       avatar.append(image);

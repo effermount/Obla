@@ -1,5 +1,6 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
+const profileAvatarsEnabled = process.argv.includes('--obla-profile-avatars=1');
 const profileStatus = (stage, detail) => ipcRenderer.send('account:profile-status', { stage, ...detail });
 function profileFailure(stage, name, message) {
   const text = String(message || '');
@@ -8,6 +9,7 @@ function profileFailure(stage, name, message) {
     errorCode: code ? `http-${code}` : /origin/i.test(text) ? 'origin' : /taint|cross-origin|insecure/i.test(text) ? 'canvas-security' : /large|dimensions/i.test(text) ? 'dimensions' : /decode|ImageBitmap/i.test(text) ? 'decode' : /fetch|network|connection/i.test(text) ? 'network' : /timeout/i.test(text) ? 'timeout' : 'unknown' });
 }
 function localProfileAvatar(source) {
+  if (!profileAvatarsEnabled) throw new Error('Avatar retrieval is disabled');
   // img-src can allow local avatars while connect-src rejects fetch(blob:).
   const url = new URL(source);
   if (url.protocol !== 'blob:' || url.origin !== location.origin) throw new Error('Unexpected own avatar origin');
@@ -40,6 +42,7 @@ if (['https://web.max.ru', 'https://web.telegram.org', 'https://web.whatsapp.com
     }, true);
   }
   if (location.origin !== 'https://web.max.ru') contextBridge.exposeInMainWorld('__maxwebProfile', {
+    avatarsEnabled: profileAvatarsEnabled,
     send: profile => ipcRenderer.send('account:profile', profile),
     localAvatar: source => localProfileAvatar(source),
     status: (stage, detail) => profileStatus(stage, detail),
@@ -95,6 +98,7 @@ if (location.origin === 'https://web.max.ru') {
   // do not scan contacts, messages, cookies or authentication records.
   let readingProfile = false, lastProfile = '', lastAvatarURL = '', avatar = '', avatarRetryAt = 0;
   async function profileAvatar(baseURL) {
+    if (!profileAvatarsEnabled) return undefined;
     if (!baseURL) { lastAvatarURL = ''; avatar = ''; return ''; }
     if (baseURL === lastAvatarURL && (avatar || Date.now() < avatarRetryAt)) return avatar || undefined;
     if (baseURL !== lastAvatarURL) avatar = '';
@@ -162,12 +166,15 @@ if (location.origin === 'https://web.max.ru') {
       const identities = new Set(databases.map(db => db.name.split('-').at(-1)));
       profileStatus('max-db', { count: databases.length, identityCount: identities.size, hasZeroIdentity: identities.has('0'), fields: [...new Set(allDatabases.map(db => (db.name || '').replace(/\d+/g, 'N')))] });
       if (identities.size !== 1) return;
+      let selectedProfile;
       for (const newest of databases.sort((a, b) => Number(b.name.split('-')[2]) - Number(a.name.split('-')[2]))) {
       const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open(newest.name);
         request.onupgradeneeded = () => { request.transaction.abort(); reject(new Error('Missing MAX database')); };
         request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
       });
+      // MAX owns its schema. Never keep its migrations/deletion waiting on us.
+      db.onversionchange = () => db.close();
       try {
         if (!db.objectStoreNames.contains('viewer')) continue;
         const record = (await ownRecords(db, 'viewer', '')).find(value => value?.model?.contact);
@@ -184,12 +191,17 @@ if (location.origin === 'https://web.max.ru') {
         const own = names?.find(name => name.type === 'ONEME') || names?.[0];
         const name = ([own?.firstName, own?.lastName].filter(value => typeof value === 'string' && value.trim()).join(' ') || (typeof own?.name === 'string' ? own.name : '')).trim().slice(0, 40);
         if (!name || /[\x00-\x1f\x7f]/.test(name)) continue;
-        const image = await profileAvatar(typeof contact.baseUrl === 'string' ? contact.baseUrl : '');
-        profileStatus('max-source', { hasName: !!name, hasSource: !!contact.baseUrl, sourceType: typeof contact.baseUrl, imageLoaded: !!image });
-        const profile = JSON.stringify({ name, avatar: image });
-        if (profile !== lastProfile) { lastProfile = profile; ipcRenderer.send('account:profile', { name, avatar: image }); }
+        selectedProfile = { name, baseURL: contact.baseUrl };
         break;
       } finally { db.close(); }
+      }
+      // Fetch/decode the avatar only after releasing the database connection.
+      if (selectedProfile) {
+        const { name, baseURL } = selectedProfile;
+        const image = profileAvatarsEnabled ? await profileAvatar(typeof baseURL === 'string' ? baseURL : '') : undefined;
+        profileStatus('max-source', { hasName: !!name, hasSource: !!baseURL, sourceType: typeof baseURL, imageLoaded: !!image });
+        const profile = JSON.stringify({ name, avatar: image });
+        if (profile !== lastProfile) { lastProfile = profile; ipcRenderer.send('account:profile', { name, avatar: image }); }
       }
     } catch (error) { profileFailure('max-error', error.name, error.message); }
     finally { readingProfile = false; }
@@ -357,6 +369,7 @@ if (location.origin === 'https://web.telegram.org') {
         const stillOwn = async () => (!useProxy || proxy.tabState.accountNumber === accountNumber) && String((await bounded(getSelf()))?.id) === String(user.id);
         const name = [user.first_name, user.last_name].filter(value => typeof value === 'string' && value.trim()).join(' ').trim().slice(0, 40);
         if (!name || /[\x00-\x1f\x7f]/.test(name)) return;
+        if (!window.__maxwebProfile.avatarsEnabled) { publish(name, undefined); return; }
         const key = `${user.id}:${user.photo?.photo_id || ''}`;
         window.__maxwebProfile.status('tg-source', { photoKind: user.photo?._ || 'none', hasLoader: useProxy || typeof managers?.appAvatarsManager?.loadAvatar === 'function' });
         if (key !== avatarKey) {
@@ -438,6 +451,7 @@ if (location.origin === 'https://web.whatsapp.com') {
         if (!name || /[\x00-\x1f\x7f]/.test(name)) return;
         if (imageKey && !imageKey.startsWith(`${userID}:`)) { image = ''; imageKey = ''; retryAt = 0; }
         publish(name, image || undefined);
+        if (!window.__maxwebProfile.avatarsEnabled) return;
         const pictures = module('WAWebProfilePicThumbCollection');
         const store = pictures?.ProfilePicThumbCollection || pictures?.ProfilePicThumbCollectionImpl || pictures?.ProfilePicThumb || module('WAWebCollections')?.ProfilePicThumb;
         window.__maxwebProfile.status('wa-store', { hasStore: !!store, hasLoader: typeof store?.find === 'function' });
@@ -587,6 +601,7 @@ if (location.origin === 'https://web.vk.me') {
         window.__maxwebProfile.status('vk-source', { hasName: !!own?.name, hasSource: !!own?.source, sourceType: typeof own?.source });
         if (!own) return;
         const { name, id } = own;
+        if (!window.__maxwebProfile.avatarsEnabled) { publish(name, undefined); return; }
         if (lastOwner && id && id !== lastOwner) { image = ''; imageSource = ''; publish(name, ''); }
         lastOwner = id;
         publish(name);

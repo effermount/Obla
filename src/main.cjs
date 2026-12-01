@@ -7,6 +7,7 @@ const { isServiceURL, isServiceAuthURL, isServiceNavigationURL, isExternalURL, m
 const { serviceInfo } = require('./services.cjs');
 const { fetchAvatarBytes } = require('./avatar.cjs');
 const { isAttachmentURL, attachmentFilename } = require('./attachments.cjs');
+const { createAuthDiagnostics } = require('./auth-diagnostics.cjs');
 const { createStore } = require('./store.cjs');
 const { newAccount, accountName, accountPartition, accountAvatar, reorderAccounts } = require('./accounts.cjs');
 const { normalizeRepository } = require('./update-core.cjs');
@@ -16,6 +17,8 @@ const { normalizeBanner, bannerContent } = require('./notifications.cjs');
 const { Updater } = require('./updater.cjs');
 const { WindowsUpdater } = require('./windows-updater.cjs');
 const APP_VERSION = require('../package.json').version;
+const PROFILE_AVATARS_ENABLED = require('./feature-flags.json').profileAvatars === true;
+const profileArguments = [`--obla-profile-avatars=${PROFILE_AVATARS_ENABLED ? '1' : '0'}`];
 const SIDEBAR = 220;
 const uiURL = name => pathToFileURL(path.join(__dirname, `ui/${name}.html`)).href;
 const shellURL = uiURL('shell');
@@ -34,6 +37,7 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('lang', 'ru');
 
 let mainWindow, settingsView, tray, store, updater, security;
+let authDiagnostics;
 let quitting = false, switching = false, activePane = 'account';
 let autoCheckTimer, initialCheckTimer, cleanupTimer, idleTimer;
 const runtimes = new Map();
@@ -114,7 +118,8 @@ function shellState() {
   if (security?.locked) return { locked: true, security: security.snapshot(), version: APP_VERSION };
   return {
     locked: false, security: security?.snapshot(), sidebarCollapsed: state.sidebarCollapsed,
-    accounts: state.accounts.map(account => ({ ...account, active: account.id === state.activeAccountId && activePane === 'account', unread: runtimes.get(account.id)?.unread || '', status: runtimes.get(account.id)?.status || 'loading' })),
+    features: { profileAvatars: PROFILE_AVATARS_ENABLED },
+    accounts: state.accounts.map(account => ({ ...account, avatar: PROFILE_AVATARS_ENABLED ? account.avatar : '', active: account.id === state.activeAccountId && activePane === 'account', unread: runtimes.get(account.id)?.unread || '', status: runtimes.get(account.id)?.status || 'loading' })),
     pane: activePane, activeAccountId: state.activeAccountId,
     version: APP_VERSION, update: updater?.snapshot() || { status: 'idle' }
   };
@@ -242,7 +247,7 @@ function secureNavigation(contents, id) {
       if (security.locked || loggingOut.has(id)) return { action: 'deny' };
       return { action: 'allow', outlivesOpener: false, overrideBrowserWindowOptions: {
         parent: mainWindow, width: 500, height: 720, autoHideMenuBar: true,
-        webPreferences: { session: contents.session, preload: path.join(__dirname, 'account-preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true }
+        webPreferences: { session: contents.session, preload: path.join(__dirname, 'account-preload.cjs'), additionalArguments: profileArguments, nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true }
       } };
     }
     if (accountURL(url, id)) { if (!security.locked) { selectAccount(id); void contents.loadURL(url).catch(() => {}); } }
@@ -305,6 +310,7 @@ function createAccountView(account) {
   configureSession(ses, account.service);
   const view = new WebContentsView({ webPreferences: {
     preload: path.join(__dirname, 'account-preload.cjs'),
+    additionalArguments: profileArguments,
     session: ses, zoomFactor: preferences().maxZoom / 100, zoomMode: 'isolated', nodeIntegration: false, contextIsolation: true, sandbox: true,
     webSecurity: true, allowRunningInsecureContent: false, backgroundThrottling: false, spellcheck: true
   } });
@@ -314,6 +320,9 @@ function createAccountView(account) {
   const runtime = { view, session: ses, unread: '', status: 'loading', retryTimer: null };
   runtimes.set(account.id, runtime);
   const contents = view.webContents;
+  if ((account.service || 'max') === 'max') contents.on('console-message', details => {
+    if (!contents.isDestroyed() && details.frame === contents.mainFrame && accountURL(contents.getURL(), id) && isServiceURL(details.sourceId, 'max')) authDiagnostics(id, details.message);
+  });
   contents.on('before-input-event', () => security.activity());
   contents.on('zoom-changed', (_event, direction) => {
     setImmediate(() => { if (!contents.isDestroyed() && accountURL(contents.getURL(), id)) stepMaxZoom(direction); });
@@ -450,6 +459,7 @@ function bindIPC() {
     try { fs.writeFileSync(path.join(app.getPath('userData'), 'profile-status.json'), JSON.stringify([...profileReports.values()].map(item => JSON.parse(item))), { mode: 0o600 }); } catch {}
   });
   ipcMain.handle('account:avatar', async (event, source) => {
+    if (!PROFILE_AVATARS_ENABLED) throw new Error('Получение аватарок отключено.');
     const id = senderAccount(event);
     if (!id || avatarRequests.has(id)) throw new Error('Avatar request unavailable');
     const account = preferences().accounts.find(a => a.id === id);
@@ -466,7 +476,9 @@ function bindIPC() {
     try { name = accountName(profile.name); } catch { return; }
     const account = preferences().accounts.find(a => a.id === id);
     // Missing image means not loaded yet; only an explicit empty string removes it.
-    const avatar = profile.avatar === '' ? '' : accountAvatar(profile.avatar) || account?.avatar || '';
+    const avatar = PROFILE_AVATARS_ENABLED
+      ? profile.avatar === '' ? '' : accountAvatar(profile.avatar) || account?.avatar || ''
+      : account?.avatar || '';
     if (!account || account.profileName === name && (account.avatar || '') === avatar) return;
     store.set({ accounts: preferences().accounts.map(a => a.id === id ? { ...a, profileName: name, avatar, ...(!a.customName ? { name } : {}) } : a) });
     if (id === activeId() && !security.locked && activePane === 'account') mainWindow.setTitle(accountTitle(preferences().accounts.find(a => a.id === id)));
@@ -640,6 +652,7 @@ app.on('before-quit', () => {
 app.on('window-all-closed', () => {});
 const ready = hasLock ? app.whenReady().then(async () => {
   store = createStore(app.getPath('userData'));
+  authDiagnostics = createAuthDiagnostics(app.getPath('userData'), APP_VERSION);
   nativeTheme.themeSource = preferences().theme;
   nativeTheme.on('updated', themeChanged);
   security = new AppSecurity({

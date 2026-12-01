@@ -15,6 +15,8 @@ window.rootScope={myId:'123',managers:{appUsersManager:{getSelf:async()=>window.
 window.notify=()=>{const n=new Notification('Telegram sender',{body:'Private fixture'});n.onclick=()=>{window.notificationClicked=true;};};
 </script></body></html>`;
 app.on('session-created', ses => ses.protocol.handle('https', request => new Response(new URL(request.url).host === 'web.telegram.org' ? telegramFixture : '<html><body>MAX fixture</body></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } })));
+// Exercise the retained avatar implementation explicitly in this fixture.
+require('../src/feature-flags.json').profileAvatars = true;
 const client = require('../src/main.cjs');
 const timeout = setTimeout(() => { console.error('Telegram runtime timed out'); app.exit(1); }, 45000);
 const wait = async (check, label = 'condition') => { for (let n = 0; n < 200; n++) { if (await check()) return; await new Promise(r => setTimeout(r, 50)); } throw Error('Timed out: ' + label); };

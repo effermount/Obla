@@ -29,10 +29,12 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: npm ci
-      - name: Test attachment handling
+      - name: Test MAX integration
         run: |
-          node --test tests/attachments.test.cjs
+          node --test tests/attachments.test.cjs tests/auth-diagnostics.test.cjs
           npx electron tests/attachments-runtime.cjs
+          node scripts/test-max-storage.cjs
+          node tests/profile-avatars-runtime.cjs
       - name: Build Universal macOS app
         run: |
           node scripts/prepare-build.cjs
@@ -43,6 +45,7 @@ jobs:
           lipo dist/mac-universal/Maxweb.app/Contents/MacOS/Maxweb -verify_arch arm64 x86_64
           lipo 'dist/mac-universal/Maxweb.app/Contents/Frameworks/Обла.app/Contents/MacOS/Обла' -verify_arch arm64 x86_64
           npx electron tests/attachments-runtime.cjs --packaged
+          node tests/profile-avatars-runtime.cjs --packaged
           VERSION=$(node -p 'require("./package.json").version')
           ditto -c -k --sequesterRsrc --keepParent dist/mac-universal/Maxweb.app "dist/Obla-$VERSION-universal.zip"
       - uses: actions/upload-artifact@v7
@@ -66,16 +69,20 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: npm ci
-      - name: Test attachment handling
+      - name: Test MAX integration
         run: |
-          node --test tests/attachments.test.cjs
+          node --test tests/attachments.test.cjs tests/auth-diagnostics.test.cjs
           npx electron tests/attachments-runtime.cjs
+          node scripts/test-max-storage.cjs
+          node tests/profile-avatars-runtime.cjs
       - name: Build Windows installers
         run: |
           node scripts/prepare-build.cjs --windows
           node scripts/windows-icon.cjs
           npx electron-builder --config electron-builder.windows.cjs --win --x64 --publish never
-      - run: npx electron tests/attachments-runtime.cjs --packaged
+      - run: |
+          npx electron tests/attachments-runtime.cjs --packaged
+          node tests/profile-avatars-runtime.cjs --packaged
       - uses: actions/upload-artifact@v7
         with:
           name: windows-release
