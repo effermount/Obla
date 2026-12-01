@@ -6,7 +6,7 @@
 <p align="center"><strong>Четыре мессенджера. Одно спокойное пространство.</strong></p>
 <p align="center">MAX · Telegram · WhatsApp · VK</p>
 <p align="center">
-  <a href="https://github.com/effermount/Obla/releases/latest"><img alt="Версия 1.1.1" src="docs/badges/version.svg" height="20"></a>
+  <a href="https://github.com/effermount/Obla/releases/latest"><img alt="Версия 1.1.2" src="docs/badges/version.svg" height="20"></a>
   <img alt="macOS и Windows" src="https://img.shields.io/badge/macOS%20%2B%20Windows-8b5cf6?style=flat-square" height="20">
   <a href="LICENSE"><img alt="Лицензия MIT" src="https://img.shields.io/badge/license-MIT-2dd4bf?style=flat-square" height="20"></a>
 </p>
@@ -25,10 +25,10 @@
 
 | Система | Сборка | Установка |
 |---|---|---|
-| **macOS 13+** | Одна Universal-сборка для Intel и Apple Silicon | [Скачать DMG](https://github.com/effermount/Obla/releases/download/v1.1.1/Obla-1.1.1-universal.dmg) |
-| **Windows 10/11** | x64 | [Скачать установщик EXE](https://github.com/effermount/Obla/releases/download/v1.1.1/Obla-1.1.1-windows-x64.exe) |
+| **macOS 13+** | Одна Universal-сборка для Intel и Apple Silicon | [Скачать DMG](https://github.com/effermount/Obla/releases/download/v1.1.2/Obla-1.1.2-universal.dmg) |
+| **Windows 10/11** | x64 | [Скачать установщик EXE](https://github.com/effermount/Obla/releases/download/v1.1.2/Obla-1.1.2-windows-x64.exe) |
 
-Для Windows также доступен [ZIP без установки](https://github.com/effermount/Obla/releases/download/v1.1.1/Obla-1.1.1-windows-x64.zip). Распакуйте весь архив и откройте `Obla.exe`. Для системных уведомлений предпочтителен установщик: он создаёт ярлыки Windows.
+Для Windows также доступен [ZIP без установки](https://github.com/effermount/Obla/releases/download/v1.1.2/Obla-1.1.2-windows-x64.zip). Распакуйте весь архив и откройте `Obla.exe`. Для системных уведомлений предпочтителен установщик: он создаёт ярлыки Windows.
 
 На Mac откройте DMG и перетащите Обла в «Программы». Браузер и Node.js уже включены в приложение.
 
